@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>贪吃蛇</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a1a2e;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: 'Segoe UI', sans-serif;
+  }
+  .game-wrapper {
+    background: #16213e;
+    padding: 30px;
+    border-radius: 16px;
+    box-shadow: 0 0 40px rgba(0,0,0,.5);
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+    color: #e94560;
+  }
+  .header h1 { font-size: 24px; }
+  .score { font-size: 20px; color: #0f3460; background: #e94560; padding: 6px 18px; border-radius: 8px; font-weight: bold; }
+  canvas {
+    display: block;
+    background: #0f3460;
+    border-radius: 8px;
+    border: 2px solid #e94560;
+  }
+  .controls {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 20px;
+  }
+  button {
+    background: #e94560;
+    border: none;
+    color: #fff;
+    font-size: 16px;
+    padding: 10px 28px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: bold;
+    transition: opacity .2s;
+  }
+  button:hover { opacity: .8; }
+  .hint {
+    text-align: center;
+    margin-top: 12px;
+    color: #888;
+    font-size: 14px;
+  }
+  .game-over-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,.7);
+    display: none;
+    justify-content: center;
+    align-items: center;
+    border-radius: 8px;
+  }
+  .game-over-overlay.show { display: flex; }
+  .game-over-box {
+    text-align: center;
+    color: #fff;
+  }
+  .game-over-box h2 { font-size: 36px; margin-bottom: 10px; }
+  .game-over-box p { font-size: 18px; margin-bottom: 20px; }
+  .canvas-wrapper { position: relative; }
+</style>
+</head>
+<body>
+<div class="game-wrapper">
+  <div class="header">
+    <h1>🐍 贪吃蛇</h1>
+    <div class="score">分数: <span id="score">0</span></div>
+  </div>
+  <div class="canvas-wrapper">
+    <canvas id="game" width="400" height="400"></canvas>
+    <div class="game-over-overlay" id="overlay">
+      <div class="game-over-box">
+        <h2>游戏结束</h2>
+        <p>得分: <span id="final-score">0</span></p>
+        <button onclick="restart()">再来一局</button>
+      </div>
+    </div>
+  </div>
+  <div class="controls">
+    <button onclick="restart()">重新开始</button>
+  </div>
+  <div class="hint">方向键 / WASD 控制方向 · 空格键暂停/继续</div>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const finalScoreEl = document.getElementById('final-score');
+const overlay = document.getElementById('overlay');
+
+const GRID = 20;
+const SIZE = 400;
+const TILE = SIZE / GRID;
+
+let snake, food, dir, nextDir, score, gameLoop, paused, gameOver;
+
+function init() {
+  snake = [
+    {x: 10, y: 10},
+    {x: 9, y: 10},
+    {x: 8, y: 10}
+  ];
+  dir = {x: 1, y: 0};
+  nextDir = {x: 1, y: 0};
+  score = 0;
+  paused = false;
+  gameOver = false;
+  overlay.classList.remove('show');
+  scoreEl.textContent = '0';
+  spawnFood();
+  draw();
+}
+
+function spawnFood() {
+  let pos;
+  do {
+    pos = {
+      x: Math.floor(Math.random() * GRID),
+      y: Math.floor(Math.random() * GRID)
+    };
+  } while (snake.some(s => s.x === pos.x && s.y === pos.y));
+  food = pos;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, SIZE, SIZE);
+
+  // 网格
+  ctx.strokeStyle = '#1a1a3e';
+  ctx.lineWidth = 0.5;
+  for (let i = 1; i < GRID; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * TILE, 0); ctx.lineTo(i * TILE, SIZE);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i * TILE); ctx.lineTo(SIZE, i * TILE);
+    ctx.stroke();
+  }
+
+  // 蛇身
+  snake.forEach((seg, i) => {
+    const ratio = 1 - i / snake.length;
+    ctx.fillStyle = `hsl(${120 + ratio * 40}, 70%, ${40 + ratio * 20}%)`;
+    ctx.shadowBlur = i === 0 ? 8 : 0;
+    ctx.shadowColor = '#e94560';
+    const r = 2;
+    const x = seg.x * TILE, y = seg.y * TILE;
+    ctx.beginPath();
+    ctx.roundRect(x + 1, y + 1, TILE - 2, TILE - 2, r);
+    ctx.fill();
+  });
+  ctx.shadowBlur = 0;
+
+  // 食物
+  ctx.fillStyle = '#e94560';
+  ctx.shadowBlur = 12;
+  ctx.shadowColor = '#e94560';
+  ctx.beginPath();
+  ctx.arc(food.x * TILE + TILE / 2, food.y * TILE + TILE / 2, TILE / 2 - 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+function update() {
+  if (paused || gameOver) return;
+  dir = {...nextDir};
+
+  const head = {
+    x: snake[0].x + dir.x,
+    y: snake[0].y + dir.y
+  };
+
+  // 撞墙
+  if (head.x < 0 || head.x >= GRID || head.y < 0 || head.y >= GRID) {
+    endGame();
+    return;
+  }
+
+  // 撞自己
+  if (snake.some(s => s.x === head.x && s.y === head.y)) {
+    endGame();
+    return;
+  }
+
+  snake.unshift(head);
+  if (head.x === food.x && head.y === food.y) {
+    score++;
+    scoreEl.textContent = score;
+    spawnFood();
+  } else {
+    snake.pop();
+  }
+
+  draw();
+}
+
+function endGame() {
+  gameOver = true;
+  clearInterval(gameLoop);
+  finalScoreEl.textContent = score;
+  overlay.classList.add('show');
+}
+
+function restart() {
+  clearInterval(gameLoop);
+  init();
+  gameLoop = setInterval(update, 120);
+}
+
+document.addEventListener('keydown', e => {
+  const key = e.key;
+  e.preventDefault();
+
+  // 暂停/继续
+  if (key === ' ' || key === 'Space') {
+    if (!gameOver) paused = !paused;
+    return;
+  }
+
+  if (paused || gameOver) return;
+
+  const map = {
+    'ArrowUp':    {x: 0, y: -1},
+    'ArrowDown':  {x: 0, y: 1},
+    'ArrowLeft':  {x: -1, y: 0},
+    'ArrowRight': {x: 1, y: 0},
+    'w': {x: 0, y: -1}, 'W': {x: 0, y: -1},
+    's': {x: 0, y: 1},  'S': {x: 0, y: 1},
+    'a': {x: -1, y: 0}, 'A': {x: -1, y: 0},
+    'd': {x: 1, y: 0},  'D': {x: 1, y: 0}
+  };
+  const nd = map[key];
+  if (nd && (nd.x !== -dir.x || nd.y !== -dir.y)) {
+    nextDir = nd;
+  }
+});
+
+// roundRect polyfill
+if (!CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+    if (r > w / 2) r = w / 2;
+    if (r > h / 2) r = h / 2;
+    this.moveTo(x + r, y);
+    this.arcTo(x + w, y, x + w, y + h, r);
+    this.arcTo(x + w, y + h, x, y + h, r);
+    this.arcTo(x, y + h, x, y, r);
+    this.arcTo(x, y, x + w, y, r);
+    this.closePath();
+  };
+}
+
+init();
+gameLoop = setInterval(update, 120);
+</script>
+</body>
+</html>
